@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TAKE A SLICE — Webcam Arcade Game</title>
+  <link rel="stylesheet" href="style.css?v=2" />
+</head>
+
+<body>
+  <div id="app" class="app-shell">
+    <!-- MAIN GAMEPLAY STAGE (Always behind overlays; primary camera + background view) -->
+    <main id="game-stage" class="game-stage">
+      <!-- Layer 1: Supplied Fruit Slash background image -->
+      <div id="stage-bg" class="stage-bg" aria-hidden="true"></div>
+
+      <!-- Layer 2: Hardware-composited mirrored live webcam feed -->
+      <video id="webcam-video" playsinline autoplay muted class="webcam-layer cam-idle"></video>
+
+      <!-- Layer 3-5: Unified Gameplay Canvas (fruits + landmark #8 trail + particles) -->
+      <canvas id="game-canvas" class="game-canvas"></canvas>
+
+      <!-- Bomb hit / screen flash overlay -->
+      <div id="screen-flash" class="screen-flash" aria-hidden="true"></div>
+
+      <!-- Layer 6: Gameplay HUD (Visible during active gameplay) -->
+      <header id="gameplay-hud" class="gameplay-hud hidden">
+        <div class="hud-left">
+          <div class="hud-card player-card">
+            <span class="hud-label">PLAYER</span>
+            <span id="hud-player-name" class="hud-value player-name">Player 1</span>
+          </div>
+          <div class="hud-card score-card">
+            <span class="hud-label">SCORE</span>
+            <span id="hud-score" class="hud-value score-value">0</span>
+          </div>
+          <div id="hud-multiplier-badge" class="multiplier-badge hidden">
+            <span id="hud-multiplier-text">2X</span>
+            <span id="hud-multiplier-timer" class="multiplier-bar"></span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="timer-container">
+            <span class="hud-label">TIME</span>
+            <span id="hud-timer" class="timer-value">60</span>
+            <div class="timer-progress-track">
+              <div id="hud-timer-bar" class="timer-progress-bar"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-card lives-card">
+            <span class="hud-label">LIVES</span>
+            <div id="hud-lives" class="lives-hearts" aria-label="Lives remaining">
+              <span class="heart active">❤</span>
+              <span class="heart active">❤</span>
+              <span class="heart active">❤</span>
+            </div>
+          </div>
+          <button id="btn-pause" class="btn-icon hud-pause-btn" title="Pause Game" aria-label="Pause Game">
+            ⏸
+          </button>
+        </div>
+      </header>
+
+      <!-- Live Camera & Hand Status Bar during gameplay -->
+      <div id="gameplay-status-bar" class="status-bar hidden">
+        <div class="status-pill" id="hud-cam-pill">
+          <span class="dot"></span>
+          <span id="hud-cam-text">Camera Connected</span>
+        </div>
+        <div class="status-pill" id="hud-hand-pill">
+          <span class="dot"></span>
+          <span id="hud-hand-text">Tracking: RED (Not Detected)</span>
+        </div>
+      </div>
+
+      <!-- Hand Tracking Debug Telemetry -->
+      <div id="tracking-debug-panel" class="tracking-debug-panel hidden">
+        <div class="dbg-title">TRACKING DEBUG</div>
+        <div id="dbg-cam-fps">Cam FPS: 0 | Det FPS: 0</div>
+        <div id="dbg-status">Status: LOST | Hands: 0</div>
+        <div id="dbg-coords">Tip #8: (—, —)</div>
+        <div id="dbg-ready">Video ReadyState: 0</div>
+        <div id="dbg-err" class="dbg-err">Error: None</div>
+      </div>
+
+      <!-- Hand Not Detected / Restored Guidance Toast -->
+      <div id="no-hand-banner" class="no-hand-banner hidden">
+        HAND NOT DETECTED – SHOW YOUR HAND TO THE CAMERA
+      </div>
+    </main>
+
+    <!-- FLOATING TOP-RIGHT QUICK CONTROLS (Sound, Music, Fullscreen) -->
+    <div id="global-controls" class="global-controls">
+      <button id="btn-toggle-sound" class="btn-control" title="Toggle Sound Effects" aria-label="Toggle Sound">
+        🔊 SFX
+      </button>
+      <button id="btn-toggle-music" class="btn-control" title="Toggle Arcade Music" aria-label="Toggle Music">
+        🎵 Music
+      </button>
+      <div class="volume-control" title="Master Volume">
+        <input id="volume-slider" type="range" min="0" max="100" value="75" aria-label="Volume" />
+      </div>
+      <button id="btn-fullscreen" class="btn-control" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+        ⛶ Fullscreen
+      </button>
+    </div>
+
+    <!-- SCREEN 1: MAIN MENU -->
+    <section id="screen-menu" class="screen overlay-screen active">
+      <canvas id="menu-bg-canvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
+      <div class="menu-content">
+        <h1 class="game-logo">
+          <span class="logo-fruit">TAKE A</span>
+          <span class="logo-slash">SLICE</span>
+        </h1>
+        <p class="menu-tagline">
+          Slice flying fruits with your <strong>index finger</strong> in real time!
+        </p>
+
+        <div class="menu-buttons">
+          <button id="btn-play" class="btn-arcade btn-primary">
+            <span class="btn-icon-left">⚔️</span> PLAY GAME
+          </button>
+          <div class="menu-grid">
+            <button id="btn-camera-test" class="btn-arcade btn-secondary">
+              CAMERA TEST
+            </button>
+            <button id="btn-how-to-play" class="btn-arcade btn-secondary">
+              HOW TO PLAY
+            </button>
+            <button id="btn-leaderboard" class="btn-arcade btn-secondary">
+              🏆 LEADERBOARD
+            </button>
+            <button id="btn-chest-settings" class="btn-arcade btn-secondary">
+              ⚙️ GAME &amp; CHEST SETTINGS
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: PLAYER SETUP -->
+    <section id="screen-setup" class="screen overlay-screen">
+      <div class="panel-card setup-card">
+        <h2 class="panel-title">PLAYER SETUP</h2>
+        <p class="panel-subtitle">Enter your name and verify your webcam before stepping into the arena.</p>
+
+        <div class="form-group">
+          <label for="player-name-input" class="form-label">PLAYER NAME</label>
+          <input id="player-name-input" type="text" maxlength="18" placeholder="Enter your name..."
+            autocomplete="off" />
+          <span id="name-error" class="form-error hidden">Please enter your name to continue.</span>
+        </div>
+
+        <div class="status-checklist">
+          <div class="check-row" id="setup-cam-permission">
+            <span class="check-icon">⏳</span>
+            <div class="check-info">
+              <strong>Camera Permission</strong>
+              <span class="check-detail">Waiting for permission...</span>
+            </div>
+          </div>
+          <div class="check-row" id="setup-cam-status">
+            <span class="check-icon">⏳</span>
+            <div class="check-info">
+              <strong>Webcam Connection</strong>
+              <span class="check-detail">Not initialized</span>
+            </div>
+          </div>
+          <div class="check-row" id="setup-hand-status">
+            <span class="check-icon">⏳</span>
+            <div class="check-info">
+              <strong>Hand Tracking (MediaPipe)</strong>
+              <span class="check-detail">Checking model &amp; hand...</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="setup-error-box" class="error-box hidden"></div>
+
+        <div class="panel-actions">
+          <button id="btn-setup-back" class="btn-arcade btn-ghost">← BACK</button>
+          <button id="btn-setup-retry" class="btn-arcade btn-secondary hidden">🔄 RETRY CAMERA</button>
+          <button id="btn-start-game" class="btn-arcade btn-primary" disabled>
+            🚀 START GAME
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: CAMERA TEST -->
+    <section id="screen-camera-test" class="screen overlay-screen transparent-overlay">
+      <div class="cam-test-hud">
+        <div class="cam-test-header">
+          <div>
+            <h2 class="panel-title small">CAMERA &amp; FINGER TEST</h2>
+            <p class="panel-subtitle">Raise your hand and move your <strong>index finger</strong> to test the glowing
+              blade trail.</p>
+          </div>
+          <div id="cam-test-ready-badge" class="ready-badge waiting">
+            <span class="dot"></span>
+            <span id="cam-test-ready-text">WAITING FOR HAND...</span>
+          </div>
+        </div>
+
+        <div class="cam-test-stats">
+          <div class="stat-pill">
+            <span>Camera:</span>
+            <strong id="test-cam-state">Initializing...</strong>
+          </div>
+          <div class="stat-pill">
+            <span>Hand Detected:</span>
+            <strong id="test-hand-state">No</strong>
+          </div>
+          <div class="stat-pill">
+            <span>Index Tip (Landmark #8):</span>
+            <strong id="test-finger-coords">—</strong>
+          </div>
+        </div>
+
+        <div id="cam-test-error" class="error-box hidden"></div>
+
+        <div class="cam-test-actions">
+          <button id="btn-test-back" class="btn-arcade btn-ghost">← BACK</button>
+          <button id="btn-test-continue" class="btn-arcade btn-primary">CONTINUE TO PLAY →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: HOW TO PLAY -->
+    <section id="screen-how-to-play" class="screen overlay-screen">
+      <div class="panel-card wide-card">
+        <h2 class="panel-title">HOW TO PLAY</h2>
+        <div class="tutorial-grid">
+          <div class="tutorial-step">
+            <span class="step-num">1</span>
+            <div class="step-body">
+              <strong>Allow Webcam Access</strong>
+              <p>Grant browser permission when prompted so the game can see your hand.</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">2</span>
+            <div class="step-body">
+              <strong>Position Yourself</strong>
+              <p>Stand or sit centered in front of the camera in good lighting.</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">3</span>
+            <div class="step-body">
+              <strong>Raise One Hand</strong>
+              <p>Both left and right hands are supported. Hold your hand clearly in view.</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">4</span>
+            <div class="step-body">
+              <strong>Point Your Index Finger</strong>
+              <p>Your index fingertip is the glowing slicing blade.</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">5</span>
+            <div class="step-body">
+              <strong>Slice Flying Fruits</strong>
+              <p>Swipe through Apples, Watermelons, Bananas, Oranges, and more for +10 pts!</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">6</span>
+            <div class="step-body">
+              <strong>Avoid Bombs 💣</strong>
+              <p>Slicing a bomb triggers an explosion, deducts 20 pts, and costs 1 life.</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">7</span>
+            <div class="step-body">
+              <strong>Grab Golden &amp; 2X Fruits ✨</strong>
+              <p>Golden fruits grant +50 bonus pts; Star/Multiplier fruits boost your score!</p>
+            </div>
+          </div>
+          <div class="tutorial-step">
+            <span class="step-num">8</span>
+            <div class="step-body">
+              <strong>Beat the 60s Clock</strong>
+              <p>Only bomb explosions cost a life. Top scores enter the Career Fair Leaderboard!</p>
+            </div>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button id="btn-howto-back" class="btn-arcade btn-ghost">← BACK</button>
+          <button id="btn-howto-play" class="btn-arcade btn-primary">PLAY NOW ⚔️</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 5: PAUSE OVERLAY -->
+    <section id="screen-pause" class="screen overlay-screen">
+      <div class="panel-card compact-card">
+        <h2 class="panel-title">GAME PAUSED</h2>
+        <p class="panel-subtitle">Take a breather. Your score and timer are safely held.</p>
+        <div class="pause-buttons">
+          <button id="btn-resume" class="btn-arcade btn-primary">▶ RESUME GAME</button>
+          <button id="btn-restart" class="btn-arcade btn-secondary">🔄 RESTART GAME</button>
+          <button id="btn-pause-sound" class="btn-arcade btn-secondary">🔊 SOUND: ON</button>
+          <button id="btn-pause-menu" class="btn-arcade btn-ghost">🏠 MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 6: GAME OVER -->
+    <section id="screen-gameover" class="screen overlay-screen">
+      <div class="panel-card gameover-card">
+        <div class="arcade-badge">TIME'S UP / CHALLENGE COMPLETE</div>
+        <h2 class="panel-title gameover-title">GAME OVER</h2>
+        <p class="gameover-player">Great run, <strong id="go-player-name">Player</strong>!</p>
+
+        <div class="go-score-highlight">
+          <span class="go-score-label">FINAL SCORE</span>
+          <span id="go-final-score" class="go-score-value">0</span>
+          <span id="go-new-record" class="new-record-badge hidden">🏆 NEW HIGH SCORE!</span>
+          <div id="go-reward-box" class="go-reward-box hidden">
+            🎁 CHEST PRIZE: <strong id="go-reward-text">—</strong>
+          </div>
+        </div>
+
+        <div class="go-stats-grid">
+          <div class="go-stat">
+            <span class="go-stat-label">HIGHEST SCORE</span>
+            <strong id="go-high-score" class="go-stat-val">0</strong>
+          </div>
+          <div class="go-stat">
+            <span class="go-stat-label">FRUITS SLICED</span>
+            <strong id="go-fruits-sliced" class="go-stat-val">0</strong>
+          </div>
+          <div class="go-stat">
+            <span class="go-stat-label">BOMBS HIT</span>
+            <strong id="go-bombs-hit" class="go-stat-val">0</strong>
+          </div>
+          <div class="go-stat">
+            <span class="go-stat-label">ACCURACY</span>
+            <strong id="go-accuracy" class="go-stat-val">0%</strong>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btn-play-again" class="btn-arcade btn-primary">⚔️ PLAY AGAIN</button>
+          <button id="btn-go-leaderboard" class="btn-arcade btn-secondary">🏆 LEADERBOARD</button>
+          <button id="btn-go-menu" class="btn-arcade btn-ghost">🏠 MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 7: LEADERBOARD -->
+    <section id="screen-leaderboard" class="screen overlay-screen">
+      <div class="panel-card wide-card">
+        <h2 class="panel-title">🏆 TOP 10 LEADERBOARD</h2>
+        <p class="panel-subtitle">Career Fair Hall of Fame — Highest scores recorded locally</p>
+
+        <div class="leaderboard-table-wrap">
+          <table class="leaderboard-table">
+            <thead>
+              <tr>
+                <th>RANK</th>
+                <th>PLAYER</th>
+                <th>SLICED</th>
+                <th>SCORE</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-body">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+          <p id="leaderboard-empty" class="leaderboard-empty hidden">
+            No scores yet! Be the first to set a record.
+          </p>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btn-lb-back" class="btn-arcade btn-ghost">← BACK</button>
+          <button id="btn-lb-play" class="btn-arcade btn-primary">⚔️ PLAY TO COMPETE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 8: GAME & CHEST REWARD SETTINGS -->
+    <section id="screen-chest-settings" class="screen overlay-screen">
+      <div class="panel-card">
+        <h2 class="panel-title">⚙️ GAME &amp; CHEST SETTINGS</h2>
+        <p class="panel-subtitle">
+          Configure round duration, points needed to unlock the bonus chest, and the 3 shuffled rewards.
+        </p>
+
+        <div class="go-stats-grid">
+          <div class="form-group">
+            <label for="setting-duration" class="form-label">GAME DURATION (SEC)</label>
+            <input id="setting-duration" class="chest-input" type="number" min="10" max="300" step="5" value="60" />
+          </div>
+          <div class="form-group">
+            <label for="setting-min-score" class="form-label">POINTS FOR CHEST</label>
+            <input id="setting-min-score" class="chest-input" type="number" min="0" max="9999" step="10" value="100" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="chest-reward-1" class="form-label">REWARD #1</label>
+          <input id="chest-reward-1" class="chest-input" type="text" maxlength="32" placeholder="e.g. Free Sticker" />
+        </div>
+        <div class="form-group">
+          <label for="chest-reward-2" class="form-label">REWARD #2</label>
+          <input id="chest-reward-2" class="chest-input" type="text" maxlength="32" placeholder="e.g. Sweet Treat" />
+        </div>
+        <div class="form-group">
+          <label for="chest-reward-3" class="form-label">REWARD #3</label>
+          <input id="chest-reward-3" class="chest-input" type="text" maxlength="32" placeholder="e.g. Mystery Swag!" />
+        </div>
+
+        <div id="chest-save-toast" class="chest-save-toast hidden">✅ Settings saved!</div>
+
+        <div class="panel-actions">
+          <button id="btn-chest-back" class="btn-arcade btn-ghost">← BACK</button>
+          <button id="btn-chest-reset" class="btn-arcade btn-secondary">↺ RESET</button>
+          <button id="btn-chest-save" class="btn-arcade btn-primary">💾 SAVE</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="js/main.js?v=2"></script>
+</body>
+
+</html>

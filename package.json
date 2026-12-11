@@ -1,0 +1,8 @@
+{
+  "name": "fruit-slash",
+  "version": "1.0.0",
+  "description": "FRUIT SLASH - Offline Webcam-Controlled Arcade Game",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
